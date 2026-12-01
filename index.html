@@ -28,21 +28,21 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:4px 12px 24px
 </style>
 </head>
 <body>
-<header><h1>📊 Reconstruye Excel</h1><p>Reconstruye libros de varias pestañas a partir de capturas de pantalla.</p></header>
+<header><h1>📊 Reconstruye Excel</h1><p>Une varias capturas de una misma hoja usando las coordenadas de filas y columnas de Excel.</p></header>
 <main>
 <section class="panel">
 <h2>1. Libro y pestañas</h2>
 <div class="row"><input id="bookName" type="text" value="Mi libro reconstruido" aria-label="Nombre del libro" style="flex:1"><button id="addSheet">＋ Pestaña</button></div>
 <div class="tabs" id="tabs"></div>
 <div class="row"><input id="sheetName" type="text" aria-label="Nombre de pestaña" placeholder="Nombre de pestaña" style="flex:1"><button class="secondary" id="renameSheet">Renombrar</button></div>
-<p class="muted">Cada pestaña puede contener varias capturas. Añade las imágenes en el orden en que deben leerse.</p>
+<p class="muted">Añade todas las fotos de la misma hoja. La aplicación intentará colocarlas usando las letras de columna y los números de fila visibles.</p>
 </section>
 <section class="panel">
 <h2>2. Capturas de la pestaña activa</h2>
 <div class="row">
 <label class="btn" for="images">＋ Añadir capturas</label><input id="images" type="file" accept="image/*" multiple hidden>
 <button class="secondary" id="openCamera">📷 Abrir cámara y solicitar permiso</button>
-<button class="secondary" id="runOcr">Reconocer texto (OCR)</button>
+<button class="secondary" id="runOcr">Reconstruir hoja completa</button>
 </div>
 <div id="cameraPanel" class="note" hidden style="margin-top:12px">
   <strong>Permiso de cámara</strong>
@@ -63,7 +63,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:4px 12px 24px
 <div class="muted" style="margin-top:8px">Puedes seleccionar varias fotos a la vez o abrir la cámara y hacer varias fotos seguidas. Para usar la cámara, abre esta aplicación desde una dirección segura HTTPS (por ejemplo, GitHub Pages) y concede permiso al navegador. Para mejores resultados, captura la hoja con buena luz, sin perspectiva y con los encabezados visibles.</div>
 <div class="progress"><i id="bar"></i></div><div class="muted" id="status">Esperando imágenes.</div>
 <div class="image-list" id="imageList"></div>
-<div class="note" style="margin-top:12px">El OCR extrae texto y posiciones aproximadas. Las capturas no contienen necesariamente fórmulas, listas desplegables, filtros ni formatos originales; revisa siempre la tabla antes de exportar.</div>
+<div class="note" style="margin-top:12px">Importante: para poder unir las fotos automáticamente, deja visibles los encabezados de Excel (A, B, C… y 1, 2, 3…). Las fotos recortadas sin esos encabezados no se pueden ubicar con seguridad. El OCR recupera texto y coordenadas, pero no fórmulas ni todos los formatos.</div>
 </section>
 <section class="panel wide">
 <h2>3. Revisar y completar la tabla</h2>
@@ -116,36 +116,100 @@ $('addCol').onclick=()=>{sheets[active].data.forEach(r=>r.push(''));renderGrid()
 $('delRow').onclick=()=>{if(sheets[active].data.length>1)sheets[active].data.pop();renderGrid()};
 $('delCol').onclick=()=>{if(sheets[active].data[0]?.length>1)sheets[active].data.forEach(r=>r.pop());renderGrid()};
 $('clearGrid').onclick=()=>{if(confirm('¿Vaciar los datos de esta pestaña?')){sheets[active].data=[["","",""],["","",""],["","",""]];renderGrid()}};
-function normalizeRows(words){
- const valid=words.filter(w=>w.text&&w.text.trim()&&w.confidence>25);
- valid.sort((a,b)=>a.bbox.y0-b.bbox.y0||a.bbox.x0-b.bbox.x0);
- let lines=[];
- for(const w of valid){let y=(w.bbox.y0+w.bbox.y1)/2;let line=lines.find(l=>Math.abs(l.y-y)<Math.max(10,(w.bbox.y1-w.bbox.y0)*.55));if(!line){line={y,words:[]};lines.push(line)}line.words.push(w)}
- lines.sort((a,b)=>a.y-b.y);
- return lines.map(l=>l.words.sort((a,b)=>a.bbox.x0-b.bbox.x0).map(w=>({x:w.bbox.x0,text:w.text.trim()})));
+
+function median(a){if(!a.length)return 0;const b=[...a].sort((x,y)=>x-y);return b[Math.floor(b.length/2)]}
+function colIndex(label){
+ let n=0;for(const ch of label.toUpperCase())n=n*26+ch.charCodeAt(0)-64;return n-1;
+}
+function parseSheetScreenshot(words, width, height){
+ const good=words.filter(w=>w.text&&w.text.trim()&&w.confidence>20);
+ const center=w=>({x:(w.bbox.x0+w.bbox.x1)/2,y:(w.bbox.y0+w.bbox.y1)/2});
+ // Detect Excel row numbers in the left gutter and column letters in the top header.
+ const rowMarks=good.map(w=>({w,c:center(w),n:/^\d{1,3}$/.test(w.text.trim())?parseInt(w.text.trim(),10):NaN}))
+   .filter(o=>Number.isFinite(o.n)&&o.c.x<width*.055&&o.c.y<height*.98);
+ const colMarks=good.map(w=>({w,c:center(w),label:w.text.trim().toUpperCase()}))
+   .filter(o=>/^[A-Z]{1,3}$/.test(o.label)&&o.c.y<height*.075&&o.c.x>width*.025);
+ const rowsMap=new Map(), colsMap=new Map();
+ rowMarks.forEach(o=>{if(o.n>0&&o.n<1000)rowsMap.set(o.n,o.c.y)});
+ colMarks.forEach(o=>{const ix=colIndex(o.label);if(ix>=0&&ix<100)colsMap.set(ix,o.c.x)});
+ if(rowsMap.size<3||colsMap.size<2)return {ok:false,reason:"No se detectaron suficientes números de fila y letras de columna."};
+ const rowEntries=[...rowsMap.entries()].sort((a,b)=>a[0]-b[0]);
+ const colEntries=[...colsMap.entries()].sort((a,b)=>a[0]-b[0]);
+ const rowStep=median(rowEntries.slice(1).map((v,i)=>v[1]-rowEntries[i][1]).filter(v=>v>2));
+ const colStep=median(colEntries.slice(1).map((v,i)=>v[1]-colEntries[i][1]).filter(v=>v>2));
+ function nearest(entries,val){let best=entries[0],dist=Infinity;for(const e of entries){const d=Math.abs(e[1]-val);if(d<dist){best=e;dist=d}}return best}
+ const cells=new Map();
+ for(const w of good){
+   const c=center(w);
+   if(c.y<height*.065||c.x<width*.045)continue;
+   const rr=nearest(rowEntries,c.y), cc=nearest(colEntries,c.x);
+   if(!rr||!cc)continue;
+   if(Math.abs(rr[1]-c.y)>Math.max(14,rowStep*.62)||Math.abs(cc[1]-c.x)>Math.max(20,colStep*.62))continue;
+   const key=rr[0]+":"+cc[0];
+   if(!cells.has(key))cells.set(key,{r:rr[0]-1,c:cc[0],parts:[]});
+   cells.get(key).parts.push({x:w.bbox.x0,t:w.text.trim()});
+ }
+ const out=[];
+ for(const v of cells.values()){
+   v.parts.sort((a,b)=>a.x-b.x);
+   const value=v.parts.map(x=>x.t).join(" ").replace(/\s+/g," ").trim();
+   if(value){if(!out[v.r])out[v.r]=[];out[v.r][v.c]=value}
+ }
+ return {ok:true,data:out.filter(Boolean),rows:rowsMap.size,cols:colsMap.size};
+}
+function mergePositionedScreenshots(results){
+ const merged=[];
+ for(const result of results){
+   if(!result.ok)continue;
+   result.data.forEach((row,r)=>{
+     if(!merged[r])merged[r]=[];
+     row.forEach((value,c)=>{
+       if(value!==undefined&&value!==null&&String(value).trim()){
+         // Prefer the sharper/detail crop when it provides a non-empty cell.
+         if(!merged[r][c]||String(value).length>String(merged[r][c]).length)merged[r][c]=value;
+       }
+     });
+   });
+ }
+ const last=merged.reduce((m,r)=>Math.max(m,r?.length||0),0);
+ return merged.map(r=>Array.from({length:last},(_,c)=>r?.[c]||""));
 }
 $('runOcr').onclick=async()=>{
- const s=sheets[active];if(!s.images.length){alert('Añade primero una o varias capturas.');return}
- if(!window.Tesseract){alert('No se pudo cargar el OCR. Comprueba la conexión a Internet y vuelve a intentarlo.');return}
- $('runOcr').disabled=true;let extracted=[];
+ const s=sheets[active];if(!s.images.length){alert('Añade primero las capturas.');return}
+ if(!window.Tesseract){alert('No se pudo cargar el OCR. Comprueba la conexión a Internet.');return}
+ $('runOcr').disabled=true;$('bar').style.width='0%';
+ let worker;
  try{
-  const worker=await Tesseract.createWorker('spa+eng',1,{logger:m=>{if(m.status==='recognizing text'){$('status').textContent='Reconociendo captura '+(extracted.length+1)+' de '+s.images.length+'…';$('bar').style.width=Math.round((extracted.length+m.progress)/s.images.length*100)+'%'}}});
+  worker=await Tesseract.createWorker('spa+eng',1,{logger:m=>{
+   if(m.status==='recognizing text')$('status').textContent='Analizando captura '+(Math.min(s.images.length,Math.floor(m.progress*s.images.length)+1))+' de '+s.images.length+'…';
+  }});
+  const parsed=[];
   for(let i=0;i<s.images.length;i++){
-   let result=await worker.recognize(s.images[i].url);
-   let rows=normalizeRows(result.data.words||[]);
-   extracted.push(...rows);
-   $('bar').style.width=Math.round((i+1)/s.images.length*100)+'%';
+    const image=s.images[i].url;
+    const result=await worker.recognize(image);
+    const dims=await new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve({w:im.naturalWidth,h:im.naturalHeight});im.onerror=reject;im.src=image});
+    const p=parseSheetScreenshot(result.data.words||[],dims.w,dims.h);
+    parsed.push(p);
+    $('bar').style.width=Math.round((i+1)/s.images.length*100)+'%';
+    $('status').textContent='Captura '+(i+1)+'/'+s.images.length+': '+(p.ok?'filas y columnas localizadas':'no se pudo alinear automáticamente');
   }
-  await worker.terminate();
-  let maxCols=Math.max(1,...extracted.map(r=>r.length));
-  // Map horizontal word positions into approximate columns using recurring x anchors.
-  let xs=extracted.flat().map(w=>w.x).sort((a,b)=>a-b),anchors=[];
-  for(const x of xs){let a=anchors.find(v=>Math.abs(v-x)<35);if(a!==undefined){}else anchors.push(x)}
-  anchors.sort((a,b)=>a-b);anchors=anchors.slice(0,30);
-  let rows=extracted.map(line=>{let out=Array(Math.max(maxCols,anchors.length)).fill('');line.forEach(w=>{let idx=anchors.reduce((best,x,i)=>Math.abs(x-w.x)<Math.abs(anchors[best]-w.x)?i:best,0);out[idx]=(out[idx]+' '+w.text).trim()});return out});
-  if(rows.length){s.data=rows;$('status').textContent='OCR terminado. Revisa y corrige las celdas: el reconocimiento y las columnas son aproximados.';renderGrid()}
- }catch(err){console.error(err);$('status').textContent='No se pudo completar el OCR. Prueba con imágenes más nítidas.';alert('Error durante el reconocimiento: '+err.message)}
- finally{$('runOcr').disabled=false}
+  await worker.terminate();worker=null;
+  const aligned=parsed.filter(x=>x.ok);
+  if(!aligned.length){
+    $('status').textContent='No he podido localizar los números de fila y letras de columna. Haz las capturas mostrando los encabezados de Excel (A, B, C… y 1, 2, 3…).';
+    alert('Para montar las fotos en una sola hoja necesito que se vean los encabezados de filas y columnas en las capturas.');
+    return;
+  }
+  const data=mergePositionedScreenshots(aligned);
+  if(data.length){s.data=data;renderGrid()}
+  const skipped=parsed.length-aligned.length;
+  $('status').textContent='Reconstrucción terminada: '+aligned.length+' captura(s) alineada(s) por coordenadas de Excel.'+(skipped?' '+skipped+' captura(s) sin encabezados no se pudieron colocar automáticamente.':'')+' Revisa los datos antes de descargar.';
+ }catch(err){
+  console.error(err);$('status').textContent='No se pudo completar la reconstrucción.';alert('Error durante el reconocimiento: '+err.message);
+ }finally{
+  if(worker)await worker.terminate();
+  $('runOcr').disabled=false;
+ }
 };
 
 let cameraStream=null, cameraPhotos=[];
