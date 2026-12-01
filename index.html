@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#173b2b">
+<title>Reconstruye Excel</title>
+<style>
+:root{--green:#176b45;--dark:#173b2b;--bg:#f3f6f4;--line:#d9e2dc;--muted:#607067}
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:#18231d}
+header{background:var(--dark);color:white;padding:18px 16px 16px}header h1{font-size:21px;margin:0 0 4px}header p{margin:0;color:#d4e5da;font-size:13px}
+main{max-width:1100px;margin:auto;padding:14px;display:grid;gap:14px}
+.panel{background:white;border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:0 2px 8px #173b2b0a}
+h2{font-size:16px;margin:0 0 10px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,.btn{border:0;border-radius:9px;padding:11px 14px;background:var(--green);color:white;font-weight:650;font-size:14px;cursor:pointer}
+button.secondary{background:#e8f0eb;color:var(--dark)}button.danger{background:#fff0ee;color:#a52d20}
+button:disabled{opacity:.5;cursor:wait}input,select,textarea{font:inherit;border:1px solid #cbd7cf;border-radius:8px;padding:9px;background:white;max-width:100%}
+input[type=text]{min-width:120px}.muted{color:var(--muted);font-size:13px}.tabs{display:flex;gap:7px;overflow:auto;padding:3px 0 10px}
+.tab{white-space:nowrap;background:#e8efea;color:#244333}.tab.active{background:var(--dark);color:white}
+.image-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:9px;margin-top:12px}
+.thumb{border:1px solid var(--line);border-radius:9px;padding:7px;min-width:0}.thumb img{width:100%;height:100px;object-fit:contain;background:#f4f6f4;border-radius:6px}.thumb small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:5px 0}
+.progress{height:7px;background:#e7eee9;border-radius:10px;overflow:hidden;margin:9px 0}.progress i{display:block;height:100%;width:0;background:#238b5b}
+.tablewrap{overflow:auto;max-height:58vh;border:1px solid var(--line);border-radius:9px}
+table{border-collapse:collapse;min-width:100%;background:white}td,th{border:1px solid #d5ddd7;min-width:85px;padding:0}td input{border:0;border-radius:0;width:100%;min-width:85px;padding:8px;background:transparent}th{background:#edf3ef;padding:7px;font-size:12px;color:#415449;position:sticky;top:0;z-index:1}
+.celltools{display:flex;gap:6px;flex-wrap:wrap;margin:9px 0}.note{background:#fff8df;border:1px solid #f0df9e;padding:10px;border-radius:9px;font-size:13px}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:4px 12px 24px}
+@media(min-width:850px){main{grid-template-columns:350px 1fr}.wide{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<header><h1>📊 Reconstruye Excel</h1><p>Une varias capturas de una misma hoja usando las coordenadas de filas y columnas de Excel.</p></header>
+<main>
+<section class="panel">
+<h2>1. Libro y pestañas</h2>
+<div class="row"><input id="bookName" type="text" value="Mi libro reconstruido" aria-label="Nombre del libro" style="flex:1"><button id="addSheet">＋ Pestaña</button></div>
+<div class="tabs" id="tabs"></div>
+<div class="row"><input id="sheetName" type="text" aria-label="Nombre de pestaña" placeholder="Nombre de pestaña" style="flex:1"><button class="secondary" id="renameSheet">Renombrar</button></div>
+<p class="muted">Añade todas las fotos de la misma hoja. La aplicación intentará colocarlas usando las letras de columna y los números de fila visibles.</p>
+</section>
+<section class="panel">
+<h2>2. Capturas de la pestaña activa</h2>
+<div class="row">
+<label class="btn" for="images">＋ Añadir capturas</label><input id="images" type="file" accept="image/*" multiple hidden>
+<button class="secondary" id="openCamera">📷 Abrir cámara y solicitar permiso</button>
+<button class="secondary" id="runOcr">Reconstruir hoja completa</button>
+</div>
+<div id="cameraPanel" class="note" hidden style="margin-top:12px">
+  <strong>Permiso de cámara</strong>
+  <div id="permissionMessage" style="margin:5px 0 10px">Al pulsar «Permitir y activar cámara», el navegador te preguntará si autorizas el acceso a la cámara. Elige «Permitir».</div>
+  <div class="row" style="margin-bottom:10px">
+    <button id="requestCameraPermission">Permitir y activar cámara</button>
+    <button class="secondary" id="checkCameraPermission">Comprobar permiso</button>
+  </div>
+  <video id="cameraVideo" autoplay playsinline style="width:100%;max-height:42vh;background:#17231c;border-radius:9px;display:block"></video>
+  <div class="row" style="margin-top:9px">
+    <button id="takePhoto">📸 Hacer foto</button>
+    <button class="secondary" id="finishCamera">Terminar y añadir fotos</button>
+    <button class="danger" id="closeCamera">Cerrar cámara</button>
+  </div>
+  <div class="muted" id="cameraCount" style="margin-top:7px">0 fotos tomadas. Puedes hacer varias seguidas sin cerrar la cámara.</div>
+  <div class="image-list" id="cameraShots"></div>
+</div>
+<div class="muted" style="margin-top:8px">Puedes seleccionar varias fotos a la vez o abrir la cámara y hacer varias fotos seguidas. Para usar la cámara, abre esta aplicación desde una dirección segura HTTPS (por ejemplo, GitHub Pages) y concede permiso al navegador. Para mejores resultados, captura la hoja con buena luz, sin perspectiva y con los encabezados visibles.</div>
+<div class="progress"><i id="bar"></i></div><div class="muted" id="status">Esperando imágenes.</div>
+<div class="image-list" id="imageList"></div>
+<div class="note" style="margin-top:12px">Importante: para poder unir las fotos automáticamente, deja visibles los encabezados de Excel (A, B, C… y 1, 2, 3…). Las fotos recortadas sin esos encabezados no se pueden ubicar con seguridad. El OCR recupera texto y coordenadas, pero no fórmulas ni todos los formatos.</div>
+</section>
+<section class="panel wide">
+<h2>3. Revisar y completar la tabla</h2>
+<div class="celltools">
+<button id="addRow" class="secondary">＋ Fila</button><button id="addCol" class="secondary">＋ Columna</button>
+<button id="delRow" class="secondary">− Última fila</button><button id="delCol" class="secondary">− Última columna</button>
+<button id="clearGrid" class="danger">Vaciar pestaña</button>
+</div>
+<div class="tablewrap"><table id="grid"></table></div>
+<p class="muted">Pulsa cualquier celda para corregir el contenido. Puedes copiar y pegar bloques de celdas desde otras hojas de cálculo.</p>
+</section>
+<section class="panel wide">
+<h2>4. Guardar y descargar</h2>
+<div class="row">
+<button id="saveProject" class="secondary">Guardar proyecto en este teléfono</button>
+<button id="loadProject" class="secondary">Recuperar proyecto</button>
+<button id="export">⬇ Descargar libro Excel (.xlsx)</button>
+</div>
+<p class="muted" id="saveStatus">El proyecto se guarda localmente en este navegador. Descarga el XLSX para conservar el libro y abrirlo con Excel o LibreOffice Calc.</p>
+</section>
+</main>
+<footer>Reconstruye Excel · Aplicación web local. Las capturas y el contenido permanecen en tu dispositivo salvo que uses servicios externos.</footer>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let sheets=[{name:"Hoja1",images:[],data:[["","",""],["","",""],["","",""]]}],active=0;
+function renderTabs(){
+ $('tabs').innerHTML='';
+ sheets.forEach((s,i)=>{let b=document.createElement('button');b.className='tab'+(i===active?' active':'');b.textContent=s.name;b.onclick=()=>{active=i;syncName();renderAll()};$('tabs').appendChild(b)});
+}
+function syncName(){$('sheetName').value=sheets[active].name}
+function renderImages(){
+ const s=sheets[active];$('imageList').innerHTML='';
+ s.images.forEach((im,i)=>{let d=document.createElement('div');d.className='thumb';let img=document.createElement('img');img.src=im.url;let sm=document.createElement('small');sm.textContent=(i+1)+'. '+im.name;let del=document.createElement('button');del.className='danger';del.textContent='Quitar';del.onclick=()=>{s.images.splice(i,1);renderImages()};d.append(img,sm,del);$('imageList').appendChild(d)});
+}
+function renderGrid(){
+ const data=sheets[active].data;let max=Math.max(1,...data.map(r=>r.length));let html='<thead><tr><th>#</th>'+Array.from({length:max},(_,i)=>'<th>'+colName(i)+'</th>').join('')+'</tr></thead><tbody>';
+ data.forEach((r,ri)=>{html+='<tr><th>'+(ri+1)+'</th>';for(let ci=0;ci<max;ci++){html+='<td><input data-r="'+ri+'" data-c="'+ci+'" value="'+esc(r[ci]??'')+'" aria-label="Fila '+(ri+1)+' columna '+colName(ci)+'"></td>'}html+='</tr>'});html+='</tbody>';$('grid').innerHTML=html;
+ $('grid').querySelectorAll('input').forEach(inp=>inp.addEventListener('change',()=>{let r=+inp.dataset.r,c=+inp.dataset.c;sheets[active].data[r][c]=inp.value}));
+}
+function colName(n){let s='';for(n++;n;n=Math.floor((n-1)/26))s=String.fromCharCode((n-1)%26+65)+s;return s}
+function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function renderAll(){renderTabs();renderImages();renderGrid();syncName()}
+$('addSheet').onclick=()=>{sheets.push({name:'Hoja'+(sheets.length+1),images:[],data:[["","",""],["","",""],["","",""]]});active=sheets.length-1;renderAll()};
+$('renameSheet').onclick=()=>{let n=$('sheetName').value.trim();if(n){sheets[active].name=n.slice(0,31);renderTabs()}};
+$('images').onchange=e=>{[...e.target.files].forEach(f=>{let url=URL.createObjectURL(f);sheets[active].images.push({name:f.name,url,file:f})});renderImages();$('status').textContent=sheets[active].images.length+' captura(s) en '+sheets[active].name;e.target.value=''};
+$('addRow').onclick=()=>{let d=sheets[active].data;d.push(Array(Math.max(1,...d.map(r=>r.length))).fill(''));renderGrid()};
+$('addCol').onclick=()=>{sheets[active].data.forEach(r=>r.push(''));renderGrid()};
+$('delRow').onclick=()=>{if(sheets[active].data.length>1)sheets[active].data.pop();renderGrid()};
+$('delCol').onclick=()=>{if(sheets[active].data[0]?.length>1)sheets[active].data.forEach(r=>r.pop());renderGrid()};
+$('clearGrid').onclick=()=>{if(confirm('¿Vaciar los datos de esta pestaña?')){sheets[active].data=[["","",""],["","",""],["","",""]];renderGrid()}};
+
+function median(a){if(!a.length)return 0;const b=[...a].sort((x,y)=>x-y);return b[Math.floor(b.length/2)]}
+function colIndex(label){
+ let n=0;for(const ch of label.toUpperCase())n=n*26+ch.charCodeAt(0)-64;return n-1;
+}
+function parseSheetScreenshot(words, width, height){
+ const good=words.filter(w=>w.text&&w.text.trim()&&w.confidence>20);
+ const center=w=>({x:(w.bbox.x0+w.bbox.x1)/2,y:(w.bbox.y0+w.bbox.y1)/2});
+ // Detect Excel row numbers in the left gutter and column letters in the top header.
+ const rowMarks=good.map(w=>({w,c:center(w),n:/^\d{1,3}$/.test(w.text.trim())?parseInt(w.text.trim(),10):NaN}))
+   .filter(o=>Number.isFinite(o.n)&&o.c.x<width*.055&&o.c.y<height*.98);
+ const colMarks=good.map(w=>({w,c:center(w),label:w.text.trim().toUpperCase()}))
+   .filter(o=>/^[A-Z]{1,3}$/.test(o.label)&&o.c.y<height*.075&&o.c.x>width*.025);
+ const rowsMap=new Map(), colsMap=new Map();
+ rowMarks.forEach(o=>{if(o.n>0&&o.n<1000)rowsMap.set(o.n,o.c.y)});
+ colMarks.forEach(o=>{const ix=colIndex(o.label);if(ix>=0&&ix<100)colsMap.set(ix,o.c.x)});
+ if(rowsMap.size<3||colsMap.size<2)return {ok:false,reason:"No se detectaron suficientes números de fila y letras de columna."};
+ const rowEntries=[...rowsMap.entries()].sort((a,b)=>a[0]-b[0]);
+ const colEntries=[...colsMap.entries()].sort((a,b)=>a[0]-b[0]);
+ const rowStep=median(rowEntries.slice(1).map((v,i)=>v[1]-rowEntries[i][1]).filter(v=>v>2));
+ const colStep=median(colEntries.slice(1).map((v,i)=>v[1]-colEntries[i][1]).filter(v=>v>2));
+ function nearest(entries,val){let best=entries[0],dist=Infinity;for(const e of entries){const d=Math.abs(e[1]-val);if(d<dist){best=e;dist=d}}return best}
+ const cells=new Map();
+ for(const w of good){
+   const c=center(w);
+   if(c.y<height*.065||c.x<width*.045)continue;
+   const rr=nearest(rowEntries,c.y), cc=nearest(colEntries,c.x);
+   if(!rr||!cc)continue;
+   if(Math.abs(rr[1]-c.y)>Math.max(14,rowStep*.62)||Math.abs(cc[1]-c.x)>Math.max(20,colStep*.62))continue;
+   const key=rr[0]+":"+cc[0];
+   if(!cells.has(key))cells.set(key,{r:rr[0]-1,c:cc[0],parts:[]});
+   cells.get(key).parts.push({x:w.bbox.x0,t:w.text.trim()});
+ }
+ const out=[];
+ for(const v of cells.values()){
+   v.parts.sort((a,b)=>a.x-b.x);
+   const value=v.parts.map(x=>x.t).join(" ").replace(/\s+/g," ").trim();
+   if(value){if(!out[v.r])out[v.r]=[];out[v.r][v.c]=value}
+ }
+ return {ok:true,data:out.filter(Boolean),rows:rowsMap.size,cols:colsMap.size};
+}
+function mergePositionedScreenshots(results){
+ const merged=[];
+ for(const result of results){
+   if(!result.ok)continue;
+   result.data.forEach((row,r)=>{
+     if(!merged[r])merged[r]=[];
+     row.forEach((value,c)=>{
+       if(value!==undefined&&value!==null&&String(value).trim()){
+         // Prefer the sharper/detail crop when it provides a non-empty cell.
+         if(!merged[r][c]||String(value).length>String(merged[r][c]).length)merged[r][c]=value;
+       }
+     });
+   });
+ }
+ const last=merged.reduce((m,r)=>Math.max(m,r?.length||0),0);
+ return merged.map(r=>Array.from({length:last},(_,c)=>r?.[c]||""));
+}
+$('runOcr').onclick=async()=>{
+ const s=sheets[active];if(!s.images.length){alert('Añade primero las capturas.');return}
+ if(!window.Tesseract){alert('No se pudo cargar el OCR. Comprueba la conexión a Internet.');return}
+ $('runOcr').disabled=true;$('bar').style.width='0%';
+ let worker;
+ try{
+  worker=await Tesseract.createWorker('spa+eng',1,{logger:m=>{
+   if(m.status==='recognizing text')$('status').textContent='Analizando captura '+(Math.min(s.images.length,Math.floor(m.progress*s.images.length)+1))+' de '+s.images.length+'…';
+  }});
+  const parsed=[];
+  for(let i=0;i<s.images.length;i++){
+    const image=s.images[i].url;
+    const result=await worker.recognize(image);
+    const dims=await new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve({w:im.naturalWidth,h:im.naturalHeight});im.onerror=reject;im.src=image});
+    const p=parseSheetScreenshot(result.data.words||[],dims.w,dims.h);
+    parsed.push(p);
+    $('bar').style.width=Math.round((i+1)/s.images.length*100)+'%';
+    $('status').textContent='Captura '+(i+1)+'/'+s.images.length+': '+(p.ok?'filas y columnas localizadas':'no se pudo alinear automáticamente');
+  }
+  await worker.terminate();worker=null;
+  const aligned=parsed.filter(x=>x.ok);
+  if(!aligned.length){
+    $('status').textContent='No he podido localizar los números de fila y letras de columna. Haz las capturas mostrando los encabezados de Excel (A, B, C… y 1, 2, 3…).';
+    alert('Para montar las fotos en una sola hoja necesito que se vean los encabezados de filas y columnas en las capturas.');
+    return;
+  }
+  const data=mergePositionedScreenshots(aligned);
+  if(data.length){s.data=data;renderGrid()}
+  const skipped=parsed.length-aligned.length;
+  $('status').textContent='Reconstrucción terminada: '+aligned.length+' captura(s) alineada(s) por coordenadas de Excel.'+(skipped?' '+skipped+' captura(s) sin encabezados no se pudieron colocar automáticamente.':'')+' Revisa los datos antes de descargar.';
+ }catch(err){
+  console.error(err);$('status').textContent='No se pudo completar la reconstrucción.';alert('Error durante el reconocimiento: '+err.message);
+ }finally{
+  if(worker)await worker.terminate();
+  $('runOcr').disabled=false;
+ }
+};
+
+let cameraStream=null, cameraPhotos=[];
+async function stopCamera(){
+ if(cameraStream){cameraStream.getTracks().forEach(t=>t.stop());cameraStream=null}
+ $('cameraVideo').srcObject=null;
+}
+async function requestAndStartCamera(){
+ if(!navigator.mediaDevices?.getUserMedia){
+  $('permissionMessage').textContent='Este navegador no permite solicitar la cámara desde esta página. Abre la aplicación desde una dirección HTTPS (por ejemplo, GitHub Pages) o selecciona fotos de la galería.';
+  return;
+ }
+ try{
+  $('permissionMessage').textContent='Esperando la respuesta del navegador… Si aparece una ventana de permiso, selecciona «Permitir».';
+  cameraStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+  $('cameraVideo').srcObject=cameraStream;
+  $('permissionMessage').textContent='Acceso permitido. Ya puedes hacer varias fotos seguidas.';
+  $('cameraCount').textContent='0 fotos tomadas. Puedes hacer varias seguidas sin cerrar la cámara.';
+ }catch(err){
+  let msg='No se pudo acceder a la cámara.';
+  if(err.name==='NotAllowedError'||err.name==='PermissionDeniedError'){
+   msg='Permiso denegado o bloqueado. En los ajustes del navegador, entra en Permisos del sitio > Cámara y selecciona «Permitir». Después vuelve aquí y pulsa «Permitir y activar cámara».';
+  }else if(err.name==='NotFoundError'){
+   msg='No se encontró una cámara disponible en este dispositivo.';
+  }else if(err.name==='NotReadableError'){
+   msg='La cámara está siendo utilizada por otra aplicación. Ciérrala e inténtalo de nuevo.';
+  }else if(!window.isSecureContext){
+   msg='El navegador solo permite usar la cámara en una página segura HTTPS. Publica la aplicación en GitHub Pages o ábrela desde un servidor HTTPS.';
+  }else{
+   msg+=' '+err.message;
+  }
+  $('permissionMessage').textContent=msg;
+ }
+}
+$('openCamera').onclick=async()=>{
+ cameraPhotos=[];
+ $('cameraShots').innerHTML='';
+ $('cameraPanel').hidden=false;
+ $('cameraCount').textContent='0 fotos tomadas.';
+ await requestAndStartCamera();
+};
+$('requestCameraPermission').onclick=requestAndStartCamera;
+$('checkCameraPermission').onclick=async()=>{
+ if(!navigator.permissions?.query){
+  $('permissionMessage').textContent='Este navegador no permite consultar el estado del permiso por separado. Pulsa «Permitir y activar cámara» para solicitarlo.';
+  return;
+ }
+ try{
+  const result=await navigator.permissions.query({name:'camera'});
+  const labels={granted:'El permiso de cámara está concedido.',denied:'El permiso está bloqueado. Cambia Cámara a «Permitir» en los ajustes del sitio.',prompt:'Todavía no has concedido el permiso. Pulsa «Permitir y activar cámara» para que el navegador te lo solicite.'};
+  $('permissionMessage').textContent=labels[result.state]||('Estado del permiso: '+result.state);
+ }catch(e){
+  $('permissionMessage').textContent='No se puede consultar el permiso en este navegador. Pulsa «Permitir y activar cámara» para solicitar acceso.';
+ }
+};
+$('takePhoto').onclick=()=>{
+ const video=$('cameraVideo');
+ if(!video.videoWidth){alert('Espera un momento a que se active la cámara.');return}
+ const canvas=document.createElement('canvas');
+ canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+ canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+ canvas.toBlob(blob=>{
+  if(!blob){alert('No se pudo guardar la foto.');return}
+  const file=new File([blob],'captura-camara-'+(cameraPhotos.length+1)+'.jpg',{type:'image/jpeg'});
+  const url=URL.createObjectURL(blob);
+  cameraPhotos.push({name:file.name,url,file});
+  const d=document.createElement('div');d.className='thumb';
+  const img=document.createElement('img');img.src=url;
+  const sm=document.createElement('small');sm.textContent='Foto '+cameraPhotos.length;
+  d.append(img,sm);$('cameraShots').appendChild(d);
+  $('cameraCount').textContent=cameraPhotos.length+' foto(s) tomadas. Puedes seguir haciendo fotos.';
+ },'image/jpeg',.92);
+};
+$('finishCamera').onclick=async()=>{
+ sheets[active].images.push(...cameraPhotos);
+ await stopCamera();
+ $('cameraPanel').hidden=true;
+ renderImages();
+ $('status').textContent=cameraPhotos.length+' foto(s) de cámara añadidas a '+sheets[active].name;
+ cameraPhotos=[];
+};
+$('closeCamera').onclick=async()=>{
+ await stopCamera();
+ cameraPhotos.forEach(p=>URL.revokeObjectURL(p.url));
+ cameraPhotos=[];
+ $('cameraPanel').hidden=true;
+};
+window.addEventListener('pagehide',()=>{if(cameraStream)cameraStream.getTracks().forEach(t=>t.stop())});
+
+function serialize(){return {version:1,bookName:$('bookName').value,sheets:sheets.map(s=>({name:s.name,data:s.data,images:[]}))}}
+$('saveProject').onclick=()=>{try{localStorage.setItem('reconstruyeExcelProject',JSON.stringify(serialize()));$('saveStatus').textContent='Proyecto guardado en este navegador. Para mantener las capturas, conserva también las imágenes originales en tu galería.'}catch(e){alert('No hay espacio suficiente para guardar el proyecto. Descarga el Excel y conserva las capturas originales.')}};
+$('loadProject').onclick=()=>{try{let p=JSON.parse(localStorage.getItem('reconstruyeExcelProject'));if(!p)throw Error('No hay proyecto guardado');$('bookName').value=p.bookName||'Mi libro';sheets=p.sheets.map(s=>({name:s.name,images:[],data:s.data}));active=0;renderAll();$('saveStatus').textContent='Proyecto recuperado. Las capturas originales deben volver a añadirse si las necesitas.'}catch(e){alert(e.message)}};
+$('export').onclick=()=>{
+ if(!window.XLSX){alert('No se pudo cargar el generador Excel. Comprueba la conexión a Internet.');return}
+ const wb=XLSX.utils.book_new();
+ sheets.forEach((s,i)=>{let ws=XLSX.utils.aoa_to_sheet(s.data);ws['!cols']=Array(Math.max(1,...s.data.map(r=>r.length))).fill({wch:18});XLSX.utils.book_append_sheet(wb,ws,(s.name||'Hoja'+(i+1)).slice(0,31))});
+ let name=($('bookName').value.trim()||'libro_reconstruido').replace(/[\\/:*?"<>|]/g,'_');XLSX.writeFile(wb,name+'.xlsx');
+};
+renderAll();
+</script>
+</body></html>
